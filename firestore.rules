@@ -1,0 +1,526 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function hasRole(role) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+    function isApprovedCompany(uid) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/companies/$(uid))
+        && get(/databases/$(database)/documents/companies/$(uid)).data.verificationStatus == 'approved';
+    }
+    function canonicalSkillKeys() {
+      return [
+        'clear_comm',
+        'empathy',
+        'problem_solving',
+        'de_escalation',
+        'crm_systems',
+        'fast_typing',
+        'english',
+        'time_management',
+        'excel_sheets',
+        'chat_social',
+        'phone_support',
+        'sales_retention',
+        'teamwork_followup'
+      ];
+    }
+    function isValidCanonicalKeyList(arr, minLen, maxLen) {
+      return arr is list
+        && arr.size() >= minLen
+        && arr.size() <= maxLen
+        && arr.hasOnly(canonicalSkillKeys());
+    }
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'role', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.role in ['seeker', 'company']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data, companyId) {
+      return data.keys().hasAll(['companyId', 'companyName', 'companyField', 'city', 'verificationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['companyId', 'companyName', 'companyField', 'city', 'verificationStatus', 'createdAt', 'updatedAt'])
+        && data.companyId == companyId
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 100
+        && data.companyField is string && data.companyField.size() >= 2 && data.companyField.size() <= 80
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && data.verificationStatus in ['pending', 'approved', 'suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeekerProfile(data, seekerId) {
+      return data.keys().hasAll(['seekerId', 'anonymousCode', 'skillKeys', 'updatedAt'])
+        && data.keys().hasOnly(['seekerId', 'anonymousCode', 'skillKeys', 'preliminaryScore', 'updatedAt'])
+        && data.seekerId == seekerId
+        && data.anonymousCode is string && data.anonymousCode.size() >= 2 && data.anonymousCode.size() <= 24
+        && isValidCanonicalKeyList(data.skillKeys, 0, 13)
+        && (!('preliminaryScore' in data) || data.preliminaryScore == null || (data.preliminaryScore is number && data.preliminaryScore >= 0 && data.preliminaryScore <= 100))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeekerPrivate(data, seekerId) {
+      return data.keys().hasAll(['seekerId', 'fullName', 'photoStatus', 'gender', 'address', 'updatedAt'])
+        && data.keys().hasOnly(['seekerId', 'fullName', 'photoStatus', 'gender', 'address', 'phone', 'email', 'updatedAt'])
+        && data.seekerId == seekerId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.photoStatus is string && data.photoStatus.size() <= 120
+        && data.gender is string && data.gender.size() <= 40
+        && data.address is string && data.address.size() <= 200
+        && isOptionalString(data, 'phone', 30)
+        && isOptionalString(data, 'email', 120)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJob(data, jobId) {
+      return data.keys().hasAll([
+          'jobId', 'companyId', 'companyName', 'title', 'requiredSkillKeys',
+          'monthlySalaryEgp', 'city', 'district', 'workMode', 'realDaySummary',
+          'hardestParts', 'replyPromiseDays', 'status', 'reviewStatus', 'isDemo',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'jobId', 'companyId', 'companyName', 'companyField', 'title', 'requiredSkillKeys',
+          'monthlySalaryEgp', 'city', 'district', 'workMode', 'shiftType', 'realDaySummary',
+          'hardestParts', 'replyPromiseDays', 'status', 'reviewStatus', 'reviewedBy',
+          'reviewedAt', 'adminNote', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.jobId == jobId
+        && isValidId(data.companyId)
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 100
+        && isOptionalString(data, 'companyField', 80)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && isValidCanonicalKeyList(data.requiredSkillKeys, 1, 13)
+        && data.monthlySalaryEgp is number && data.monthlySalaryEgp >= 1000 && data.monthlySalaryEgp <= 200000
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.workMode in ['حضوري', 'هجين', 'عن بُعد']
+        && isOptionalString(data, 'shiftType', 80)
+        && data.realDaySummary is string && data.realDaySummary.size() >= 10 && data.realDaySummary.size() <= 1000
+        && data.hardestParts is list && data.hardestParts.size() <= 8
+        && (data.hardestParts.size() == 0 || (data.hardestParts[0] is string && data.hardestParts[0].size() <= 200))
+        && data.replyPromiseDays == 7
+        && data.status in ['open', 'closed']
+        && data.reviewStatus in ['pending_review', 'published', 'rejected_by_admin']
+        && (!('reviewedBy' in data) || data.reviewedBy == null || isValidId(data.reviewedBy))
+        && (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp)
+        && isOptionalString(data, 'adminNote', 300)
+        && data.isDemo == false
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data, applicationId) {
+      return data.keys().hasAll([
+          'applicationId', 'jobId', 'jobTitle', 'companyId', 'companyName',
+          'seekerId', 'anonymousCode', 'appliedSkillKeys', 'matchedSkillKeys',
+          'missingSkillKeys', 'matchPercent', 'status', 'identityApproved',
+          'replyDueAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'applicationId', 'jobId', 'jobTitle', 'companyId', 'companyName',
+          'seekerId', 'anonymousCode', 'appliedSkillKeys', 'matchedSkillKeys',
+          'missingSkillKeys', 'matchPercent', 'preliminaryScore', 'status',
+          'rejectionReason', 'rejectionNote', 'identityApproved', 'accountDeleted',
+          'replyDueAt', 'companyRepliedAt', 'acceptedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.applicationId == applicationId
+        && isValidId(data.jobId)
+        && data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 120
+        && isValidId(data.companyId)
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 100
+        && data.seekerId is string && data.seekerId.size() >= 1 && data.seekerId.size() <= 128
+        && data.anonymousCode is string && data.anonymousCode.size() >= 2 && data.anonymousCode.size() <= 24
+        && isValidCanonicalKeyList(data.appliedSkillKeys, 0, 13)
+        && isValidCanonicalKeyList(data.matchedSkillKeys, 0, 13)
+        && isValidCanonicalKeyList(data.missingSkillKeys, 0, 13)
+        && data.matchPercent is number && data.matchPercent >= 0 && data.matchPercent <= 100
+        && (!('preliminaryScore' in data) || data.preliminaryScore == null || (data.preliminaryScore is number && data.preliminaryScore >= 0 && data.preliminaryScore <= 100))
+        && data.status in ['sent', 'viewed', 'shortlisted', 'accepted', 'rejected']
+        && (!('rejectionReason' in data) || data.rejectionReason == null || data.rejectionReason in ['missing_skill', 'location', 'salary', 'other'])
+        && isOptionalString(data, 'rejectionNote', 280)
+        && data.identityApproved is bool
+        && (!('accountDeleted' in data) || data.accountDeleted is bool)
+        && data.replyDueAt is timestamp
+        && (!('companyRepliedAt' in data) || data.companyRepliedAt == null || data.companyRepliedAt is timestamp)
+        && (!('acceptedAt' in data) || data.acceptedAt == null || data.acceptedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data, eventId) {
+      return data.keys().hasAll(['eventId', 'status', 'actor', 'at'])
+        && data.keys().hasOnly(['eventId', 'status', 'actor', 'reason', 'note', 'actorRedacted', 'at'])
+        && data.eventId == eventId
+        && data.status in ['sent', 'viewed', 'shortlisted', 'accepted', 'rejected']
+        && data.actor in ['seeker', 'company']
+        && (!('reason' in data) || data.reason == null || data.reason in ['missing_skill', 'location', 'salary', 'other'])
+        && isOptionalString(data, 'note', 280)
+        && (!('actorRedacted' in data) || data.actorRedacted is bool)
+        && data.at is timestamp;
+    }
+
+    function isValidIdentityShare(data, applicationId) {
+      return data.keys().hasAll([
+          'applicationId', 'jobId', 'companyId', 'seekerId',
+          'fullName', 'photoStatus', 'gender', 'address',
+          'sharePhone', 'shareEmail', 'approvedAt'
+        ])
+        && data.keys().hasOnly([
+          'applicationId', 'jobId', 'companyId', 'seekerId',
+          'fullName', 'photoStatus', 'gender', 'address',
+          'sharePhone', 'phone', 'shareEmail', 'email',
+          'contactConsentAt', 'approvedAt'
+        ])
+        && data.applicationId == applicationId
+        && isValidId(data.jobId)
+        && isValidId(data.companyId)
+        && isValidId(data.seekerId)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.photoStatus is string && data.photoStatus.size() <= 120
+        && data.gender is string && data.gender.size() <= 40
+        && data.address is string && data.address.size() <= 200
+        && data.sharePhone is bool
+        && data.shareEmail is bool
+        // Enforce granular consent: phone/email MUST be absent or null unless explicitly consented.
+        && (data.sharePhone == true
+          ? ('phone' in data && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30)
+          : (!('phone' in data) || data.phone == null))
+        && (data.shareEmail == true
+          ? ('email' in data && data.email is string && data.email.size() >= 5 && data.email.size() <= 120)
+          : (!('email' in data) || data.email == null))
+        && (!('contactConsentAt' in data) || data.contactConsentAt == null || data.contactConsentAt is timestamp)
+        && data.approvedAt is timestamp;
+    }
+
+    function isValidDeletionRequest(data, requestId) {
+      return data.keys().hasAll(['requestId', 'requesterUid', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'requesterUid', 'role', 'status', 'reason', 'createdAt', 'updatedAt'])
+        && data.requestId == requestId
+        && isValidId(data.requesterUid)
+        && data.role in ['seeker', 'company']
+        && data.status in ['pending_admin', 'completed']
+        && isOptionalString(data, 'reason', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- 1. users/{uid} (immutable role: seeker | company ONLY) ----
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if isValidId(uid) && isOwner(uid);
+    }
+
+    // ---- 2. admins/{uid} (strictly Console/Admin SDK managed — zero client writes) ----
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // ---- 3. companies/{companyId} (self-register as pending, Admin approves) ----
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && (isOwner(companyId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(companyId)
+        && isOwner(companyId)
+        && isValidCompany(incoming(), companyId)
+        && incoming().verificationStatus == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasRole('company');
+      allow update: if isValidId(companyId)
+        && isValidCompany(incoming(), companyId)
+        && incoming().companyId == existing().companyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'updatedAt']))
+          || (isOwner(companyId)
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'companyField', 'city', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // ---- 4. seekerProfiles/{seekerId} (anonymous canonical skill keys only) ----
+    match /seekerProfiles/{seekerId} {
+      allow get: if isValidId(seekerId) && isOwner(seekerId);
+      allow list: if false;
+      allow create, update: if isValidId(seekerId)
+        && isOwner(seekerId)
+        && isValidSeekerProfile(incoming(), seekerId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(seekerId) && isOwner(seekerId);
+    }
+
+    // ---- 5. seekersPrivate/{seekerId} (STRICTLY owner-only PII) ----
+    match /seekersPrivate/{seekerId} {
+      allow get: if isValidId(seekerId) && isOwner(seekerId);
+      allow list: if false;
+      allow create, update: if isValidId(seekerId)
+        && isOwner(seekerId)
+        && isValidSeekerPrivate(incoming(), seekerId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(seekerId) && isOwner(seekerId);
+    }
+
+    // ---- 6. jobs/{jobId} (mandatory pending_review on create & content edits) ----
+    match /jobs/{jobId} {
+      allow get: if isValidId(jobId) && isSignedIn() && (
+        (existing().status == 'open' && existing().reviewStatus == 'published')
+        || existing().companyId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        (existing().status == 'open' && existing().reviewStatus == 'published')
+        || existing().companyId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isValidId(jobId)
+        && isValidJob(incoming(), jobId)
+        && incoming().companyId == request.auth.uid
+        && incoming().reviewStatus == 'pending_review'
+        && (!('reviewedBy' in incoming()) || incoming().reviewedBy == null)
+        && (!('reviewedAt' in incoming()) || incoming().reviewedAt == null)
+        && (!('adminNote' in incoming()) || incoming().adminNote == null)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasRole('company')
+        && isApprovedCompany(request.auth.uid);
+      allow update: if isValidId(jobId)
+        && isValidJob(incoming(), jobId)
+        && incoming().jobId == existing().jobId
+        && incoming().companyId == existing().companyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin review decision: only Admin can publish or reject.
+          (isAdmin()
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().reviewedAt == request.time
+            && incoming().reviewStatus in ['published', 'rejected_by_admin', 'pending_review']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStatus', 'reviewedBy', 'reviewedAt', 'adminNote', 'updatedAt']))
+          // Company closes its own job without altering reviewStatus.
+          || (existing().companyId == request.auth.uid
+            && incoming().status == 'closed'
+            && incoming().reviewStatus == existing().reviewStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          // Any company content edit forces reviewStatus back to pending_review.
+          || (existing().companyId == request.auth.uid
+            && incoming().reviewStatus == 'pending_review'
+            && (!('reviewedBy' in incoming()) || incoming().reviewedBy == null)
+            && (!('reviewedAt' in incoming()) || incoming().reviewedAt == null)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'requiredSkillKeys', 'monthlySalaryEgp', 'city', 'district',
+              'workMode', 'shiftType', 'realDaySummary', 'hardestParts', 'status',
+              'reviewStatus', 'reviewedBy', 'reviewedAt', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+    }
+
+    // ---- 7. applications/{applicationId} (seeker + owning company only) ----
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId) && isSignedIn() && (
+        existing().seekerId == request.auth.uid
+        || existing().companyId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().seekerId == request.auth.uid
+        || existing().companyId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isValidId(applicationId)
+        && isValidApplication(incoming(), applicationId)
+        && incoming().seekerId == request.auth.uid
+        && incoming().status == 'sent'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().replyDueAt >= request.time + duration.value(7, 'd') - duration.value(5, 'm')
+        && incoming().replyDueAt <= request.time + duration.value(7, 'd') + duration.value(5, 'm')
+        && (!('companyRepliedAt' in incoming()) || incoming().companyRepliedAt == null)
+        && (!('acceptedAt' in incoming()) || incoming().acceptedAt == null)
+        && exists(/databases/$(database)/documents/jobs/$(incoming().jobId))
+        && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.status == 'open'
+        && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.reviewStatus == 'published'
+        && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.companyId == incoming().companyId;
+      allow update: if isValidId(applicationId)
+        && isValidApplication(incoming(), applicationId)
+        && incoming().jobId == existing().jobId
+        && incoming().companyId == existing().companyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().replyDueAt == existing().replyDueAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Owning company updates status + strict reply/accept timestamps.
+          (existing().companyId == request.auth.uid
+            && hasRole('company')
+            && incoming().seekerId == existing().seekerId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'rejectionReason', 'rejectionNote', 'companyRepliedAt', 'acceptedAt', 'updatedAt'
+            ])
+            && (incoming().status != 'rejected'
+              || ('rejectionReason' in incoming() && incoming().rejectionReason in ['missing_skill', 'location', 'salary', 'other']))
+            && ((('companyRepliedAt' in existing()) && existing().companyRepliedAt != null)
+              ? incoming().companyRepliedAt == existing().companyRepliedAt
+              : (incoming().status == 'sent' || incoming().companyRepliedAt == request.time))
+            && ((('acceptedAt' in existing()) && existing().acceptedAt != null)
+              ? incoming().acceptedAt == existing().acceptedAt
+              : (incoming().status != 'accepted' || incoming().acceptedAt == request.time)))
+          // Action B: Seeker toggles identityApproved consent.
+          || (existing().seekerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['identityApproved', 'updatedAt']))
+          // Action C: Seeker anonymizes own application during account deletion.
+          || (existing().seekerId == request.auth.uid
+            && incoming().accountDeleted == true
+            && incoming().seekerId == 'deleted-user'
+            && incoming().anonymousCode == 'DELETED'
+            && incoming().identityApproved == false
+            && incoming().appliedSkillKeys.size() == 0
+            && incoming().matchedSkillKeys.size() == 0
+            && incoming().missingSkillKeys.size() == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'seekerId', 'anonymousCode', 'appliedSkillKeys', 'matchedSkillKeys',
+              'missingSkillKeys', 'preliminaryScore', 'rejectionNote', 'identityApproved',
+              'accountDeleted', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+
+      // ---- 7b. Append-only timeline events subcollection ----
+      match /events/{eventId} {
+        allow get, list: if isSignedIn() && (
+          get(/databases/$(database)/documents/applications/$(applicationId)).data.seekerId == request.auth.uid
+          || get(/databases/$(database)/documents/applications/$(applicationId)).data.companyId == request.auth.uid
+          || isAdmin()
+        );
+        allow create: if isValidId(eventId)
+          && isValidEvent(incoming(), eventId)
+          && incoming().at == request.time
+          && exists(/databases/$(database)/documents/applications/$(applicationId))
+          && (
+            (incoming().actor == 'company'
+              && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.companyId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.status == incoming().status
+              && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.updatedAt == request.time)
+            || (incoming().actor == 'seeker'
+              && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.seekerId == request.auth.uid
+              && incoming().status == 'sent'
+              && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.updatedAt == request.time)
+          )
+          && (incoming().status != 'rejected'
+            || ('reason' in incoming() && incoming().reason in ['missing_skill', 'location', 'salary', 'other']));
+        // Strictly append-only except one-way note redaction on deletion.
+        allow update: if isValidId(eventId)
+          && isValidEvent(incoming(), eventId)
+          && isSignedIn()
+          && incoming().status == existing().status
+          && incoming().at == existing().at
+          && incoming().actor == existing().actor
+          && incoming().actorRedacted == true
+          && (!('note' in incoming()) || incoming().note == null)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'actorRedacted'])
+          && get(/databases/$(database)/documents/applications/$(applicationId)).data.seekerId == request.auth.uid;
+        allow delete: if false;
+      }
+    }
+
+    // ---- 8. identityShares/{applicationId} (consent-gated PII release) ----
+    match /identityShares/{applicationId} {
+      allow get: if isValidId(applicationId) && isSignedIn() && (
+        existing().seekerId == request.auth.uid
+        || (existing().companyId == request.auth.uid
+          && exists(/databases/$(database)/documents/applications/$(applicationId))
+          && get(/databases/$(database)/documents/applications/$(applicationId)).data.identityApproved == true)
+      );
+      allow list: if isSignedIn() && (
+        existing().seekerId == request.auth.uid
+        || existing().companyId == request.auth.uid
+      );
+      allow create, update: if isValidId(applicationId)
+        && isValidIdentityShare(incoming(), applicationId)
+        && incoming().seekerId == request.auth.uid
+        && incoming().approvedAt == request.time
+        && ((!incoming().sharePhone && !incoming().shareEmail) || incoming().contactConsentAt == request.time)
+        && exists(/databases/$(database)/documents/applications/$(applicationId))
+        && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.seekerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.identityApproved == true
+        && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.companyId == incoming().companyId
+        && getAfter(/databases/$(database)/documents/applications/$(applicationId)).data.jobId == incoming().jobId;
+      allow delete: if isValidId(applicationId) && isSignedIn() && existing().seekerId == request.auth.uid;
+    }
+
+    // ---- 9. deletionRequests/{requestId} (honest fallback for cross-user cleanup) ----
+    match /deletionRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isOwner(existing().requesterUid) || isAdmin());
+      allow list: if isSignedIn() && (existing().requesterUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId)
+        && isValidDeletionRequest(incoming(), requestId)
+        && incoming().requesterUid == request.auth.uid
+        && incoming().status == 'pending_admin'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidDeletionRequest(incoming(), requestId)
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Authenticated user role record. Role is chosen once on signup (seeker or company) and is immutable. Admin access is never stored here.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["seeker", "company"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "displayName", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Presence of admins/{uid} grants admin access. Client writes are completely forbidden.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "CompanyProfile": {
+      "title": "Company Profile",
+      "description": "Company account awaiting or holding admin approval before publishing jobs.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "companyField": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "verificationStatus": { "type": "string", "enum": ["pending", "approved", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "companyName", "companyField", "city", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "SeekerProfile": {
+      "title": "Anonymous Seeker Profile",
+      "description": "Anonymous canonical skill keys for a seeker (no PII, no free-text CV quotes).",
+      "type": "object",
+      "properties": {
+        "seekerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anonymousCode": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "skillKeys": { "type": "array", "description": "Allowlisted canonical skill keys (max 13)" },
+        "preliminaryScore": { "type": "number", "description": "Preliminary client-submitted task score (0-100), not server-verified on Starter Tier" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seekerId", "anonymousCode", "skillKeys", "updatedAt"]
+    },
+    "SeekerPrivateInfo": {
+      "title": "Isolated Seeker Personal Info",
+      "description": "Strictly owner-only PII. Never readable by companies or admins.",
+      "type": "object",
+      "properties": {
+        "seekerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "photoStatus": { "type": "string", "maxLength": 120 },
+        "gender": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seekerId", "fullName", "photoStatus", "gender", "address", "updatedAt"]
+    },
+    "JobPost": {
+      "title": "Job Post",
+      "description": "Real company job posting. Every create or content edit enters pending_review until an admin publishes it.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "companyField": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "requiredSkillKeys": { "type": "array", "description": "Allowlisted canonical skill keys (1-13)" },
+        "monthlySalaryEgp": { "type": "number" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "workMode": { "type": "string", "enum": ["حضوري", "هجين", "عن بُعد"] },
+        "shiftType": { "type": "string", "maxLength": 80 },
+        "realDaySummary": { "type": "string", "minLength": 10, "maxLength": 1000 },
+        "hardestParts": { "type": "array", "description": "Up to 8 short strings describing hardest parts" },
+        "replyPromiseDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "reviewStatus": { "type": "string", "enum": ["pending_review", "published", "rejected_by_admin"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobId", "companyId", "companyName", "title", "requiredSkillKeys", "monthlySalaryEgp", "city", "district", "workMode", "realDaySummary", "hardestParts", "replyPromiseDays", "status", "reviewStatus", "isDemo", "createdAt", "updatedAt"]
+    },
+    "JobApplication": {
+      "title": "Job Application",
+      "description": "Anonymous application record visible only to the applicant and the owning company. Contains zero free text in skill snapshots.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "seekerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "anonymousCode": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "appliedSkillKeys": { "type": "array", "description": "Allowlisted canonical skill keys only (no free text)" },
+        "matchedSkillKeys": { "type": "array", "description": "Allowlisted canonical skill keys only" },
+        "missingSkillKeys": { "type": "array", "description": "Allowlisted canonical skill keys only" },
+        "matchPercent": { "type": "number" },
+        "preliminaryScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["sent", "viewed", "shortlisted", "accepted", "rejected"] },
+        "rejectionReason": { "type": "string", "enum": ["missing_skill", "location", "salary", "other"] },
+        "rejectionNote": { "type": "string", "maxLength": 280 },
+        "identityApproved": { "type": "boolean" },
+        "accountDeleted": { "type": "boolean" },
+        "replyDueAt": { "type": "string", "format": "date-time" },
+        "companyRepliedAt": { "type": "string", "format": "date-time" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "jobId", "jobTitle", "companyId", "companyName", "seekerId", "anonymousCode", "appliedSkillKeys", "matchedSkillKeys", "missingSkillKeys", "matchPercent", "status", "identityApproved", "replyDueAt", "createdAt", "updatedAt"]
+    },
+    "ApplicationEvent": {
+      "title": "Application Timeline Event",
+      "description": "Append-only event recorded with server request.time whenever an application is created or updated.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["sent", "viewed", "shortlisted", "accepted", "rejected"] },
+        "actor": { "type": "string", "enum": ["seeker", "company"] },
+        "reason": { "type": "string", "enum": ["missing_skill", "location", "salary", "other"] },
+        "note": { "type": "string", "maxLength": 280 },
+        "actorRedacted": { "type": "boolean" },
+        "at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "status", "actor", "at"]
+    },
+    "IdentityShare": {
+      "title": "Identity Share Consent Grant",
+      "description": "Created and deleted strictly by the seeker. Contains PII released only to the application's owning company while approved.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seekerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "photoStatus": { "type": "string", "maxLength": 120 },
+        "gender": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "sharePhone": { "type": "boolean" },
+        "phone": { "type": "string", "maxLength": 30 },
+        "shareEmail": { "type": "boolean" },
+        "email": { "type": "string", "maxLength": 120 },
+        "contactConsentAt": { "type": "string", "format": "date-time" },
+        "approvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "jobId", "companyId", "seekerId", "fullName", "photoStatus", "gender", "address", "sharePhone", "shareEmail", "approvedAt"]
+    },
+    "DeletionRequest": {
+      "title": "Account Deletion Request",
+      "description": "Tracks incomplete client-side deletions on Starter Tier so an admin can finish cleaning cross-user records.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["seeker", "company"] },
+        "status": { "type": "string", "enum": ["pending_admin", "completed"] },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "requesterUid", "role", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User role record (seeker or company, immutable)." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Admin access registry (Console/Admin SDK only)." },
+    "/companies/{companyId}": { "schema": { "$ref": "#/entities/CompanyProfile" }, "description": "Company approval records." },
+    "/seekerProfiles/{seekerId}": { "schema": { "$ref": "#/entities/SeekerProfile" }, "description": "Anonymous seeker skill keys." },
+    "/seekersPrivate/{seekerId}": { "schema": { "$ref": "#/entities/SeekerPrivateInfo" }, "description": "Owner-only PII." },
+    "/jobs/{jobId}": { "schema": { "$ref": "#/entities/JobPost" }, "description": "Real company job postings." },
+    "/applications/{applicationId}": { "schema": { "$ref": "#/entities/JobApplication" }, "description": "Applications scoped to seeker and owning company." },
+    "/applications/{applicationId}/events/{eventId}": { "schema": { "$ref": "#/entities/ApplicationEvent" }, "description": "Append-only application status timeline." },
+    "/identityShares/{applicationId}": { "schema": { "$ref": "#/entities/IdentityShare" }, "description": "Consent-gated PII snapshot shared with owning company." },
+    "/deletionRequests/{requestId}": { "schema": { "$ref": "#/entities/DeletionRequest" }, "description": "Pending account deletion requests for admin processing." }
+  }
+}

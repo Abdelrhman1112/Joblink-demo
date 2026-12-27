@@ -1,0 +1,6 @@
+{
+  "name": "JobLink",
+  "description": "منصة توظيف مبنية على المهارات للشباب في مصر — مش مهم كتبت إيه، المهم تعرف تعمل إيه.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
